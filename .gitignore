@@ -1,0 +1,11 @@
+# private: printer IP and access code, handwriting, letters and their output
+tiskarna.json
+moje-pismo*.json
+*.txt
+*.gcode
+*.svg
+*.jpg
+*.log
+# measured per pen by kalibruj.py
+kalibrace.json
+__pycache__/

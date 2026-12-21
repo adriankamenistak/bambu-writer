@@ -1,0 +1,49 @@
+# Bambu writer
+
+Turns a Bambu Lab P1S into a pen plotter that writes text on A4 paper in your own handwriting.
+
+Each letter is picked at random from several drawn versions, and every line leans a little differently, so the page doesn't look like a font.
+
+## What you need
+
+- Bambu Lab P1S with a microSD card
+- A pen holder (I use the KEV_3DP P1/X1 Pen Plotter Module)
+- Python 3, plus Pillow for the calibration script: `pip install pillow`
+- Your handwriting saved as `moje-pismo.json` next to the scripts
+
+My own handwriting is not in this repo. The file looks like this, with one or more versions of each character:
+
+```json
+{"customGlyphs": {"l": [{"strokes": [[{"x": 0, "y": 0.2}, {"x": 0, "y": 7}]]}]}}
+```
+
+`y` points down: capitals start near 0, the baseline is 7, and tails reach 9.
+
+## Writing a page
+
+1. Home the printer **without** the pen holder.
+2. Lay the A4 sheet flush with the left and back edge of the plate, then mount the holder.
+3. Make the G-code: `python pismo.py "Ahoj svete"` or `python pismo.py letter.txt`
+4. Check the preview `nahled.svg` in your Downloads folder.
+5. Send it with `python posli.py`, then start it from the printer screen.
+
+`posli.py` asks for the printer's IP address and access code the first time and saves them in `tiskarna.json`. Git ignores that file.
+
+> [!WARNING]
+> Never home the printer with the pen mounted. The pen can crash into the plate, and the height will be wrong. The generated G-code never homes.
+
+## Settings for your pen
+
+The numbers at the top of `pismo.py` match my holder and pen. Measure yours before the first page:
+
+| Setting | Meaning |
+|---|---|
+| `OX`, `OY` | Pen tip position relative to the nozzle, in mm |
+| `Z_DRAW` | Writing height; 13.3 unless `kalibrace.json` exists |
+| `SAFE_X`, `SAFE_Y` | Where the nozzle may go without the holder hitting the walls |
+
+## Automatic height calibration (experimental)
+
+`kalibruj.py` lowers the pen in small steps and watches the printer's camera for the first ink. It has not finished a full run on a real printer yet, so stay next to it. It needs LAN Only and Developer Mode.
+
+Run `python kalibruj.py pohled` first. It takes two photos without touching the paper, so you can check that the camera sees the spot.
