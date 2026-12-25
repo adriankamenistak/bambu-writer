@@ -25,7 +25,7 @@ My own handwriting is not in this repo. The file looks like this, with one or mo
 2. Lay the A4 sheet flush with the left and back edge of the plate, then mount the holder.
 3. Make the G-code: `python pismo.py "Ahoj svete"` or `python pismo.py letter.txt`
 4. Check the preview `nahled.svg` in your Downloads folder.
-5. Send it with `python posli.py`, then start it from the printer screen.
+5. Send it with `python posli.py`, then start it from the printer screen. For a short line you can run `python posli.py --spust` instead, which starts it from the computer (needs LAN Only and Developer Mode). It stops after every stroke and takes about twice as long, so start whole pages from the screen.
 
 `posli.py` asks for the printer's IP address and access code the first time and saves them in `tiskarna.json`. Git ignores that file.
 
@@ -44,6 +44,6 @@ The numbers at the top of `pismo.py` match my holder and pen. Measure yours befo
 
 ## Automatic height calibration (experimental)
 
-`kalibruj.py` lowers the pen in small steps and watches the printer's camera for the first ink. It has not finished a full run on a real printer yet, so stay next to it. It needs LAN Only and Developer Mode.
+`kalibruj.py` lowers the pen in small steps and watches the printer's camera for the first ink. It has finished one full run on my printer, so stay next to it. The camera window `BOX` fits my holder and spots. It needs LAN Only and Developer Mode.
 
 Run `python kalibruj.py pohled` first. It takes two photos without touching the paper, so you can check that the camera sees the spot.

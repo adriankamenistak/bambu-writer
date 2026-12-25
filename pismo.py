@@ -15,8 +15,7 @@ OX, OY = -35, -27               # pen tip minus nozzle
 LEFT, TOP, WIDTH = 20, 220, 170 # writing area on the bed, pen position in mm
 BOTTOM = 30
 SCALE, SPACING, SPACE, LINE = 0.8, 0.6, 3.5, 11  # LINE etc. in glyph units (cap height = 7)
-CROOKED = 4                     # most a full line climbs or sinks by its right end, glyph units; 1.5 = least
-UNEVEN = .9                     # how far a line starts above or below its even spacing, glyph units
+CROOKED = 3.5                   # most a full line climbs or sinks by its right end, glyph units; 0 = straight
 SAFE_X, SAFE_Y = (55, 230), (55, 250)  # allowed nozzle area, keeps the holder off the walls
 
 
@@ -75,14 +74,12 @@ def kern(a, b):
 
 
 def crooked(prev=None):
-    """(start, tilt, bow) of one written line in glyph units, positive = down. About 60 % lean, the rest are straight."""
-    start, bow = random.uniform(-UNEVEN, UNEVEN), random.uniform(-.4, .4)
-    tilt = random.choice((-1, 1)) * random.uniform(1.5, CROOKED) if random.random() < .6 else random.uniform(-.3, .3)
+    """(tilt, bow) of one written line in glyph units, positive = down. About a third stay nearly straight."""
+    tilt = random.uniform(-CROOKED, CROOKED) if random.random() < .65 else random.uniform(-.3, .3)
+    bow = random.uniform(-.4, .4)
     if prev is None:  # the first line only sinks, above it the holder has no room
-        return abs(start), abs(tilt), abs(bow)
-    # either end may come at most 2.2 closer to the line above, more would write over it
-    start = max(start, prev[0] - 2.2)
-    return start, max(tilt, prev[0] + prev[1] - 2.2 - start), bow
+        return abs(tilt), abs(bow)
+    return min(prev[0] + 1.5, max(prev[0] - 1.5, tilt)), bow  # neighbours stay similar so the gaps look even
 
 
 def layout(text, font):
@@ -90,7 +87,7 @@ def layout(text, font):
     if missing:
         sys.exit("V pismu chybi znaky: " + " ".join(missing))
     strokes, y, limit = [], 0, WIDTH / SCALE
-    start, tilt, bow = crooked()
+    tilt, bow = crooked()
     for line in text.splitlines():
         x = 0
         for word in line.split():
@@ -102,18 +99,18 @@ def layout(text, font):
                 sys.exit("Slovo je delsi nez radek: " + word)
             if x and x + w > limit:
                 x, y = 0, y + LINE
-                start, tilt, bow = crooked((start, tilt, bow))
+                tilt, bow = crooked((tilt, bow))
             for g, a in zip(glyphs, adv):
                 k, dy = random.uniform(.98, 1.02), random.uniform(-.08, .08)
                 t = x / limit
-                dy += start + tilt * t + bow * math.sin(math.pi * t)
+                dy += tilt * t + bow * math.sin(math.pi * t)
                 for s in g["strokes"]:
                     strokes.append([(LEFT + (x + p["x"] * k) * SCALE,
                                      TOP - (y + dy + 7 + (p["y"] - 7) * k) * SCALE) for p in s])
                 x += a
             x += SPACE
         y += LINE
-        start, tilt, bow = crooked((start, tilt, bow))
+        tilt, bow = crooked((tilt, bow))
     if not strokes:
         sys.exit("Text je prazdny.")
     if min(p[1] for s in strokes for p in s) < BOTTOM:

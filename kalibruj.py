@@ -11,6 +11,8 @@ from pismo import OX, OY, SAFE_X, SAFE_Y, HERE, OUT
 START, FLOOR = 30, 5            # look height (reset from the measured gap) and the lowest height ever allowed
 PRESS = 0.7                     # drawing height below first ink (14 -> 13.3 was confirmed good)
 SPOTS = [(85, 212), (105, 212)] # pen position on the bed for the coarse and the fine pass
+# shortcut: camera pixels where ink on SPOTS lands, remeasure when SPOTS, the camera or the holder change
+BOX = (160, 400, 400, 592)
 PARK = (230, 250)               # nozzle position while the camera looks
 CELL, DARKER = 16, 6            # detection grid in px, minimum darkening of a cell (0-255)
 
@@ -110,7 +112,7 @@ def frame():
 
 
 # --- seeing ink ------------------------------------------------------------
-def cells(a, b, fit=True):
+def cells(a, b):
     """How much darker b is than a, per grid cell, after removing the change of the whole picture."""
     def blocks(p):
         return p.filter(ImageFilter.GaussianBlur(2)).resize((p.width // CELL, p.height // CELL), Image.Resampling.BOX).tobytes()
@@ -118,35 +120,16 @@ def cells(a, b, fit=True):
     # the camera changes its exposure on its own: fit b = gain * a + offset on the quartiles
     qa, qb = sorted(pa), sorted(pb)
     lo, hi = len(qa) // 4, len(qa) * 3 // 4
-    gain = (qb[hi] - qb[lo]) / (qa[hi] - qa[lo]) if fit and qa[hi] > qa[lo] else 1
-    offset = qb[lo] - gain * qa[lo] if fit else 0
+    gain = (qb[hi] - qb[lo]) / (qa[hi] - qa[lo]) if qa[hi] > qa[lo] else 1
+    offset = qb[lo] - gain * qa[lo]
     return [max(0, round(x * gain + offset - y)) for x, y in zip(pa, pb)]
 
 
-def changed(a, b, fit=True):
+def changed(a, b):
     """Grid cells (column, row) that differ between two pictures."""
     cols = a.width // CELL
-    return [(i % cols, i // cols) for i, v in enumerate(cells(a, b, fit)) if v >= DARKER] + \
-           [(i % cols, i // cols) for i, v in enumerate(cells(b, a, fit)) if v >= DARKER]
-
-
-def tip_box(hover, parked):
-    """Pixel box around the pen tip: the lowest cell of the biggest change (head with pen) when the pen hovers over the spot."""
-    left, groups = set(changed(hover, parked, fit=False)), []  # the moved head is no exposure change
-    while left:
-        group, todo = set(), [left.pop()]
-        while todo:
-            c = todo.pop()
-            group.add(c)
-            near = {(c[0] + dx, c[1] + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)} & left
-            left -= near
-            todo += near
-        groups.append(group)
-    if not groups:
-        raise Failed("Kamera nenasla hrot pera. Posli Claudovi kalibrace.jpg.")
-    col, row = max(max(groups, key=len), key=lambda c: c[1])
-    x, y = col * CELL, row * CELL
-    return (max(0, x - 160), max(0, y - 48), min(hover.width, x + 176), min(hover.height, y + 160))
+    return [(i % cols, i // cols) for i, v in enumerate(cells(a, b)) if v >= DARKER] + \
+           [(i % cols, i // cols) for i, v in enumerate(cells(b, a)) if v >= DARKER]
 
 
 def ink(before, after, box=None):
@@ -188,22 +171,21 @@ def settle(box=None):
     raise Failed("Kamera nevidi stabilni obraz. Zavri dvirka, nehybej se pred tiskarnou a zkus to znovu.")
 
 
-def look(before, box):
+def look(before):
     """Wait until the head is parked again, then answer whether new ink is on the paper."""
-    after = settle(box)
+    after = settle(BOX)
     after.save(OUT / "kalibrace.jpg")
-    b, c = before.crop(box), after.crop(box)
+    b, c = before.crop(BOX), after.crop(BOX)
     log(f"  kamera: tmavsi {sum(v >= DARKER for v in cells(b, c))}, svetlejsi {sum(v >= DARKER for v in cells(c, b))}")
-    seen = ink(before, after, box)
+    seen = ink(before, after, BOX)
     if seen is None:
         raise Failed("Obraz kolem hrotu se cely zmenil (svetlo, papir?). Posli Claudovi kalibrace.jpg.")
     return seen, after
 
 
 def search(spot, heights, ask_below):
-    box = find_tip(spot)
     # ask_below: under this height a human confirms every step, in case the camera misses the ink
-    before = settle(box)
+    before = settle(BOX)
     for z in heights:
         if z < ask_below and input(f"Z {z:.1f}: je mezi hrotem a papirem porad mezera a papir cisty? (ano/ne) ").strip().lower() != "ano":
             raise Failed("Zastaveno. Pero pise, ale kamera ho nevidi; posli Claudovi kalibrace.jpg.")
@@ -211,7 +193,7 @@ def search(spot, heights, ask_below):
         log(f"Z {z:.1f}: kreslim, odstup od tiskarny")
         send(*lines)
         time.sleep(seconds)
-        seen, after = look(before, box)
+        seen, after = look(before)
         after.save(OUT / "kalibrace.jpg")
         log(f"Z {z:.1f}: {'INKOUST' if seen else 'nic'}")
         if seen:
@@ -220,23 +202,17 @@ def search(spot, heights, ask_below):
     return None
 
 
-def find_tip(spot):
-    send("G90", "G21", f"G1 Z{START} F600", f"G0 X{spot[0] - OX} Y{spot[1] - OY} F6000", "M400")
-    time.sleep(4)  # so the move has surely started
-    hover = settle()
-    send("G90", f"G0 X{PARK[0]} Y{PARK[1]} F6000", "M400")
-    time.sleep(4)  # so the move has surely started
-    box = tip_box(hover, settle())
-    log(f"Hrot v obraze kolem {box}")
-    return box
+def lit(report):
+    return any(l.get("node") == "chamber_light" and l.get("mode") == "on" for l in report.get("lights_report", []))
 
 
 def prepare():
     s = status()
     if s["gcode_state"] not in ("IDLE", "FINISH", "FAILED"):
         raise Failed("Tiskarna prave pracuje.")
-    if not any(l.get("mode") == "on" for l in s.get("lights_report", [])):
-        raise Failed("Zapni svetlo v tiskarne, kamera by nic nevidela.")
+    if not lit(s):
+        ask({"system": {"sequence_id": "0", "command": "ledctrl", "led_node": "chamber_light", "led_mode": "on",
+                        "led_on_time": 500, "led_off_time": 500, "loop_times": 0, "interval_time": 0}}, lit)
     if not homed():
         print("Tiskarna nezna svou polohu. SUNDEJ drzak s perem i papir, jinak pero narazi.")
         if input("Az bude drzak dole, napis SUNDANO: ").strip() != "SUNDANO":
@@ -322,16 +298,16 @@ def test():
             assert not any(l.startswith("G28") for l in lines) and 5 < seconds < 30
             assert lines[-3] == f"G1 Z{START} F600"
     assert packet(0x30, b"x" * 200)[:3] == b"\x30\xc8\x01"
-    hover, parked = Image.open(OUT / "pohled-misto.jpg").convert("L"), Image.open(OUT / "pohled-stranou.jpg").convert("L")
-    box = tip_box(hover, parked)
-    assert box[0] < 245 < box[2] and box[1] < 438 < box[3], box
-    shadow = parked.copy()
-    ImageDraw.Draw(shadow).rectangle((600, 450, 1200, 720), fill=40)
-    assert ink(parked, shadow) is None and ink(parked, shadow, box) is False
-    spotted = parked.copy()
-    for i in range(5):
-        ImageDraw.Draw(spotted).line([(225, 460 + i * 3), (270, 462 + i * 3)], fill=90, width=2)
-    assert ink(parked, spotted, box) is True
+    photo = OUT / "kalibrace.jpg"  # last real picture, when there is one
+    if photo.exists():
+        real = Image.open(photo).convert("L")
+        for gain in (.7, 1, 1.15):
+            again = real.point(lambda v: min(255, round(v * gain)))
+            assert ink(real, again, BOX) is False
+            for x, y in ((247, 480), (303, 465), (247, 500), (303, 490)):  # 8 x 4 mm as the camera sees it
+                inked = again.copy()
+                ImageDraw.Draw(inked).polygon([(x - 11, y), (x + 11, y - 6), (x + 14, y + 4), (x - 8, y + 10)], fill=round(80 * gain))
+                assert ink(real, inked, BOX) is True, (gain, x, y)
     print("Test OK")
 
 
