@@ -49,6 +49,7 @@ Also at the top of `pismo.py`:
 | Setting | Meaning |
 |---|---|
 | `MESSY` | How untidy the letters are: 0 is neat, 1.5 is very messy |
+| `TIRED` | How much looser the writing gets towards the end of a full page; 0 = never |
 | `SPACING`, `SPACE`, `LINE` | Gap between letters, words and lines |
 | `SLANT` | How far every letter leans right; the drawn letters are all straightened to it |
 | `TAIL` | Longest tail after an `a` |

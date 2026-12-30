@@ -26,4 +26,5 @@ a = [[{"x": x, "y": y} for x, y in ((3, 4), (1, 4), (0, 6), (.5, 7), (3, 4), (3,
 short, lean = pismo.stem_a(a)
 assert lean == 0 and short[0][-1]["x"] == 4, "the leg of an a is upright and its long tail goes"
 assert pismo.upright("a", [a[0][:4] + [{"x": 9, "y": 5}]]) is None, "an a without a leg is left out"
+assert pismo.tired(0) == 0 and pismo.tired(1e9) == pismo.TIRED > pismo.tired(100) > 0, "the hand gets tired down the page"
 print("OK")

@@ -16,6 +16,7 @@ LEFT, TOP, WIDTH = 20, 220, 170 # writing area on the bed, pen position in mm
 BOTTOM = 30
 SCALE, SPACING, SPACE, LINE = 0.8, 0.2, 3, 10.5  # LINE etc. in glyph units (cap height = 7)
 MESSY = 0.4                     # how untidy the letters are; 0 = neat, 1.5 = very messy
+TIRED = 1                       # how much looser the writing gets towards the end of a full page; 0 = never
 SLANT = 0.3                     # every letter leans right by this much per unit of height (0.3 = 17 degrees)
 TAIL = 2.5                      # longest tail after an a, glyph units
 JOIN = 2.2                      # letters whose end and start are closer than this are written in one go; 0 = never
@@ -200,10 +201,16 @@ def bend(line, tilt, sag):
              for x, y in s] for s in line]
 
 
-def messy(c, g):
-    """One letter written in a hurry: own size and wobble, accent not quite in place."""
-    m = MESSY
-    kx, ky = 1 + random.uniform(-.1, .1) * m, 1 + random.uniform(-.1, .1) * m
+def tired(y):
+    """How far the hand is tired at height y of the page: 0 on the first line, TIRED on line 22, the last that fits."""
+    return TIRED * min(1, y / (21 * LINE))
+
+
+def messy(c, g, t=0):
+    """One letter written in a hurry: own size and wobble, accent not quite in place. A tired hand (t) is
+    untidier and writes a little wider."""
+    m = MESSY * (1 + t)
+    kx, ky = 1 + .1 * t + random.uniform(-.1, .1) * m, 1 + random.uniform(-.1, .1) * m
     wave = [(random.uniform(-.12, .12) * m, random.uniform(.5, .9), random.uniform(0, 6.28)) for _ in "xy"]
     accented = c in "ij" or len(unicodedata.normalize("NFD", c)) > 1
     top = body(c, g["strokes"])[0]
@@ -231,11 +238,12 @@ def layout(text, font):
     for line in text.splitlines():
         x = margin
         for word in line.split():
-            glyphs = []
+            t = tired(y)
+            m, glyphs = MESSY * (1 + t), []
             for c in word:  # never the same drawing of a letter twice in a row
                 last[c] = random.choice([g for g in font[c] if g is not last.get(c)] or font[c])
-                glyphs.append(messy(c, last[c]))
-            adv = [g["w"] + SPACING + random.uniform(-.3, .3) * MESSY - (kern(g, n) if (b + c).isalpha() else 0)
+                glyphs.append(messy(c, last[c], t))
+            adv = [g["w"] + SPACING + random.uniform(-.3, .3) * m - (kern(g, n) if (b + c).isalpha() else 0)
                    for g, n, b, c in zip(glyphs, glyphs[1:], word, word[1:])] + [glyphs[-1]["w"] + SPACING]
             w = sum(adv)
             if w > limit:
@@ -244,11 +252,11 @@ def layout(text, font):
                 strokes += bend(row, *next(slopes))
                 margin = min(MARGIN, max(0, margin + random.uniform(-.4, .4) * MARGIN))
                 x, y, row = margin, y + LINE, []
-            drift = random.uniform(-.25, .25) * MESSY
+            drift = random.uniform(-.25, .25) * m
             letters, marks, before = [], [], ""
             for c, g, a in zip(word, glyphs, adv):
                 # the hand wanders off the line and comes back, instead of jumping at every letter
-                drift = .8 * drift + random.uniform(-.25, .25) * MESSY
+                drift = .8 * drift + random.uniform(-.25, .25) * m
                 new = [[(LEFT + (x + p["x"]) * SCALE, TOP - (y + drift + p["y"]) * SCALE) for p in s] for s in g["strokes"]]
                 n = len(new) - g["marks"]
                 if n and letters and joins(before, c, letters[-1][-1], new[0][0], TOP - (y + drift + 7) * SCALE):
@@ -258,7 +266,7 @@ def layout(text, font):
                 marks += new[n:]
                 x, before = x + a, c
             row += letters + marks  # dots and accents come after the word, as by hand
-            x += SPACE + random.uniform(-.5, .5) * MESSY
+            x += SPACE + random.uniform(-.5, .5) * m
         strokes += bend(row, *next(slopes))
         margin = min(MARGIN, max(0, margin + random.uniform(-.4, .4) * MARGIN))
         y, row = y + LINE, []
