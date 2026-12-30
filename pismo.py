@@ -14,8 +14,11 @@ OX, OY = -35, -27               # pen tip minus nozzle
 # Margins: left 20, right 20, top 36, bottom 71 mm (the pen cannot reach closer).
 LEFT, TOP, WIDTH = 20, 220, 170 # writing area on the bed, pen position in mm
 BOTTOM = 30
-SCALE, SPACING, SPACE, LINE = 0.8, 0.6, 3.5, 11  # LINE etc. in glyph units (cap height = 7)
-CROOKED = 3.5                   # most a full line climbs or sinks by its right end, glyph units; 0 = straight
+SCALE, SPACING, SPACE, LINE = 0.8, 0.2, 3, 10.5  # LINE etc. in glyph units (cap height = 7)
+MESSY = 0.4                     # how untidy the letters are; 0 = neat, 1.5 = very messy
+SLANT = 0.3                     # every letter leans right by this much per unit of height (0.3 = 17 degrees)
+TAIL = 2.5                      # longest tail after an a, glyph units
+CROOKED = 6                     # most a full line sinks by its right end, glyph units; 0 = straight
 SAFE_X, SAFE_Y = (55, 230), (55, 250)  # allowed nozzle area, keeps the holder off the walls
 
 
@@ -28,10 +31,58 @@ def body(c, strokes):
     return min(b[0] for b in box), max(b[1] for b in box)
 
 
+def stem_a(strokes):
+    """Shorten the tail of an a, which otherwise reads as "av". Returns the strokes and the lean of its right leg."""
+    main = max(strokes, key=lambda s: max(p["y"] for p in s) - min(p["y"] for p in s))
+    low = len(main) - 1  # walk back from the end: up the tail to the foot, then up the leg to its top
+    for i in range(low, -1, -1):
+        if main[i]["y"] > main[low]["y"]:
+            low = i
+        elif main[i]["y"] < main[low]["y"] - .5 and i < low and main[low]["y"] > main[-1]["y"] + .3:
+            break
+    high = low
+    for i in range(low, -1, -1):
+        if main[i]["y"] < main[high]["y"]:
+            high = i
+        elif main[i]["y"] > main[high]["y"] + .5:
+            break
+    foot, top = main[low], main[high]
+    short = main[:low + 1] + [p for p in main[low + 1:] if p["x"] <= foot["x"] + TAIL]
+    return [short if s is main else s for s in strokes], (top["x"] - foot["x"]) / max(.5, foot["y"] - top["y"])
+
+
+def upright(c, strokes):
+    """Shear a drawn letter to the common SLANT, the drawings themselves lean anywhere from 0 to 33 degrees."""
+    top = body(c, strokes)[0]
+    lean = tall = 0
+    for s in strokes:
+        if max(p["y"] for p in s) < top + .5:
+            continue  # an accent says nothing about the slant
+        for a, b in zip(s, s[1:]):
+            dx, dy = b["x"] - a["x"], a["y"] - b["y"]
+            if abs(dy) > .8 * abs(dx):
+                lean += math.copysign(dx, dx * dy)
+                tall += abs(dy)
+    if unicodedata.normalize("NFD", c)[0] == "a":  # its loop lies flat, the eye follows the leg
+        strokes, leg = stem_a(strokes)
+        if leg < -.3:
+            return None  # leans the other way, unusable
+        lean, tall = leg * 9, 9
+    if not c.isalpha() or tall < 1 or unicodedata.normalize("NFD", c)[0] in "zZ":
+        return strokes  # the only steep line of a z is its diagonal
+    k = min(.3, max(-.3, SLANT - lean / tall))
+    left = min(p["x"] for s in strokes for p in s)
+    out = [[{"x": p["x"] + k * (7 - p["y"]), "y": p["y"]} for p in s] for s in strokes]
+    move = left - min(p["x"] for s in out for p in s)
+    return [[{"x": p["x"] + move, "y": p["y"]} for p in s] for s in out]
+
+
 def align(font):
-    """Resize and move every drawn version so all letters share the same lines."""
+    """Give every drawn version the same slant, size and lines."""
     out = {}
     for c, versions in font.items():
+        straight = [upright(c, g["strokes"]) for g in versions]
+        versions = [{"strokes": s} for s in straight if s] or versions
         base = unicodedata.normalize("NFD", c)[0]
         boxes = [body(c, g["strokes"]) for g in versions]
         mid = statistics.median((a + b) / 2 for a, b in boxes)
@@ -70,49 +121,98 @@ def kern(a, b):
     """How much closer b can move to a: closes the gap under accents such as after t or d with a caron."""
     right, left = edges(a, max), edges(b, min)
     gaps = [a["w"] - .8 - right[k] + left[k] for k in right.keys() & left.keys()]
-    return min(2, max(0, min(gaps))) if gaps else 0
+    return min(2, min(gaps)) if gaps else 0  # negative = messy letters would touch, keep them apart
 
 
-def crooked(prev=None):
-    """(tilt, bow) of one written line in glyph units, positive = down. About a third stay nearly straight."""
-    tilt = random.uniform(-CROOKED, CROOKED) if random.random() < .65 else random.uniform(-.3, .3)
-    bow = random.uniform(-.4, .4)
-    if prev is None:  # the first line only sinks, above it the holder has no room
-        return abs(tilt), abs(bow)
-    return min(prev[0] + 1.5, max(prev[0] - 1.5, tilt)), bow  # neighbours stay similar so the gaps look even
+def crooked():
+    """Yield (tilt, sag) of each written line in glyph units: 3 to 6 nearly straight lines, then either a few that
+    run downhill or one that hangs in the middle. Never uphill, and small steps keep the line gaps even."""
+    tilt = sag = hold = 0
+    straight = random.randint(1, 4)
+    while True:
+        if hold:
+            hold -= 1
+        elif straight:
+            straight -= 1
+            to_tilt, to_sag = random.uniform(0, .1), random.uniform(0, .05)
+        else:
+            straight = random.randint(3, 6)
+            if random.random() < .5:
+                to_tilt, hold = random.uniform(.6, 1), random.randint(1, 2)
+            else:
+                to_sag = random.uniform(.25, .35)
+        tilt += min(2, max(-2, to_tilt * CROOKED - tilt))
+        sag += min(2, max(-2, to_sag * CROOKED - sag))
+        yield tilt, sag
+
+
+def bend(line, tilt, sag):
+    """Let one finished line of strokes sink and sag. Short lines sag less."""
+    if not line:
+        return []
+    width = max(.1, max(p[0] for s in line for p in s) - LEFT)  # a lone l can have no width
+    return [[(x, y - SCALE * (tilt * (x - LEFT) + sag * width * math.sin(math.pi * (x - LEFT) / width)) / WIDTH)
+             for x, y in s] for s in line]
+
+
+def messy(c, g):
+    """One letter written in a hurry: own size and wobble, accent not quite in place."""
+    m = MESSY
+    kx, ky = 1 + random.uniform(-.1, .1) * m, 1 + random.uniform(-.1, .1) * m
+    wave = [(random.uniform(-.12, .12) * m, random.uniform(.5, .9), random.uniform(0, 6.28)) for _ in "xy"]
+    accented = c in "ij" or len(unicodedata.normalize("NFD", c)) > 1
+    top = body(c, g["strokes"])[0]
+    strokes = []
+    for s in g["strokes"]:
+        ax = ay = 0
+        if accented and max(p["y"] for p in s) < top + .5:
+            ax, ay = random.uniform(-.2, .8) * m, random.uniform(-.3, .2) * m
+        new = []
+        for p in s:
+            x, y = p["x"] * kx, 7 + (p["y"] - 7) * ky
+            (a, f, q), (b, h, r) = wave  # slow waves, noise per point would look like shaking; never slant single letters
+            new.append({"x": x + a * math.sin(f * y + q) + ax, "y": y + b * math.sin(h * x + r) + ay})
+        strokes.append(new)
+    return {"w": max(p["x"] for s in strokes for p in s) + .8, "strokes": strokes}
 
 
 def layout(text, font):
     missing = sorted({c for c in text if not c.isspace() and c not in font})
     if missing:
         sys.exit("V pismu chybi znaky: " + " ".join(missing))
-    strokes, y, limit = [], 0, WIDTH / SCALE
-    tilt, bow = crooked()
+    strokes, row, y, limit, last = [], [], 0, WIDTH / SCALE, {}
+    slopes = crooked()
     for line in text.splitlines():
         x = 0
         for word in line.split():
-            glyphs = [random.choice(font[c]) for c in word]
-            adv = [g["w"] + SPACING - (kern(g, n) if c.isalpha() else 0)
-                   for g, n, c in zip(glyphs, glyphs[1:], word[1:])] + [glyphs[-1]["w"] + SPACING]
+            glyphs = []
+            for c in word:  # never the same drawing of a letter twice in a row
+                last[c] = random.choice([g for g in font[c] if g is not last.get(c)] or font[c])
+                glyphs.append(messy(c, last[c]))
+            adv = [g["w"] + SPACING + random.uniform(-.3, .3) * MESSY - (kern(g, n) if (b + c).isalpha() else 0)
+                   for g, n, b, c in zip(glyphs, glyphs[1:], word, word[1:])] + [glyphs[-1]["w"] + SPACING]
             w = sum(adv)
             if w > limit:
                 sys.exit("Slovo je delsi nez radek: " + word)
             if x and x + w > limit:
-                x, y = 0, y + LINE
-                tilt, bow = crooked((tilt, bow))
+                strokes += bend(row, *next(slopes))
+                x, y, row = 0, y + LINE, []
+            drift = random.uniform(-.25, .25) * MESSY
             for g, a in zip(glyphs, adv):
-                k, dy = random.uniform(.98, 1.02), random.uniform(-.08, .08)
-                t = x / limit
-                dy += tilt * t + bow * math.sin(math.pi * t)
+                # the hand wanders off the line and comes back, instead of jumping at every letter
+                drift = .8 * drift + random.uniform(-.25, .25) * MESSY
                 for s in g["strokes"]:
-                    strokes.append([(LEFT + (x + p["x"] * k) * SCALE,
-                                     TOP - (y + dy + 7 + (p["y"] - 7) * k) * SCALE) for p in s])
+                    row.append([(LEFT + (x + p["x"]) * SCALE, TOP - (y + drift + p["y"]) * SCALE) for p in s])
                 x += a
-            x += SPACE
-        y += LINE
-        tilt, bow = crooked((tilt, bow))
+            x += SPACE + random.uniform(-.5, .5) * MESSY
+        strokes += bend(row, *next(slopes))
+        y, row = y + LINE, []
     if not strokes:
         sys.exit("Text je prazdny.")
+    # messy letters can stick out on the left or at the top, where the holder has no room: move the whole page
+    dx = max(0, LEFT - min(p[0] for s in strokes for p in s))
+    dy = min(0, SAFE_Y[1] + OY - max(p[1] for s in strokes for p in s))
+    strokes = [[(x + dx, y + dy) for x, y in s] for s in strokes]
     if min(p[1] for s in strokes for p in s) < BOTTOM:
         sys.exit("Text se nevejde na stranku, zkrat ho.")
     return strokes

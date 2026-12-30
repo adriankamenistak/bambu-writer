@@ -2,7 +2,7 @@
 
 Turns a Bambu Lab P1S into a pen plotter that writes text on A4 paper in your own handwriting.
 
-Each letter is picked at random from several drawn versions, and every line leans a little differently, so the page doesn't look like a font.
+Each letter is picked at random from several drawn versions, and now and then a few lines run slightly downhill or one sags. Letters also vary a little in size and position, so the page doesn't look like a font.
 
 ## What you need
 
@@ -42,8 +42,22 @@ The numbers at the top of `pismo.py` match my holder and pen. Measure yours befo
 | `Z_DRAW` | Writing height; 13.3 unless `kalibrace.json` exists |
 | `SAFE_X`, `SAFE_Y` | Where the nozzle may go without the holder hitting the walls |
 
+## Look of the writing
+
+Also at the top of `pismo.py`:
+
+| Setting | Meaning |
+|---|---|
+| `MESSY` | How untidy the letters are: 0 is neat, 1.5 is very messy |
+| `SPACING`, `SPACE`, `LINE` | Gap between letters, words and lines |
+| `SLANT` | How far every letter leans right; the drawn letters are all straightened to it |
+| `TAIL` | Longest tail after an `a` |
+| `CROOKED` | How much a line may sink; it happens every few lines, and lines never climb |
+
+After changing them, run `python test_pismo.py`. It checks that messy pages stay where the pen holder can reach.
+
 ## Automatic height calibration (experimental)
 
-`kalibruj.py` lowers the pen in small steps and watches the printer's camera for the first ink. It has finished one full run on my printer, so stay next to it. The camera window `BOX` fits my holder and spots. It needs LAN Only and Developer Mode.
+`kalibruj.py` lowers the pen in small steps and watches the printer's camera for the first ink. It has finished two full runs on my printer, so stay next to it. The camera window `BOX` fits my holder and spots. It needs LAN Only and Developer Mode.
 
 Run `python kalibruj.py pohled` first. It takes two photos without touching the paper, so you can check that the camera sees the spot.

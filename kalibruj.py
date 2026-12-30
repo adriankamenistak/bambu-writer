@@ -15,6 +15,7 @@ SPOTS = [(85, 212), (105, 212)] # pen position on the bed for the coarse and the
 BOX = (160, 400, 400, 592)
 PARK = (230, 250)               # nozzle position while the camera looks
 CELL, DARKER = 16, 6            # detection grid in px, minimum darkening of a cell (0-255)
+INK_CELL, INK_DARKER = 8, 10    # the same for ink: a first thin line gives 12-15, camera noise at most 7 (2026-12-30)
 
 
 def log(msg):
@@ -112,10 +113,10 @@ def frame():
 
 
 # --- seeing ink ------------------------------------------------------------
-def cells(a, b):
+def cells(a, b, cell=CELL):
     """How much darker b is than a, per grid cell, after removing the change of the whole picture."""
     def blocks(p):
-        return p.filter(ImageFilter.GaussianBlur(2)).resize((p.width // CELL, p.height // CELL), Image.Resampling.BOX).tobytes()
+        return p.filter(ImageFilter.GaussianBlur(2)).resize((p.width // cell, p.height // cell), Image.Resampling.BOX).tobytes()
     pa, pb = blocks(a), blocks(b)
     # the camera changes its exposure on its own: fit b = gain * a + offset on the quartiles
     qa, qb = sorted(pa), sorted(pb)
@@ -136,11 +137,10 @@ def ink(before, after, box=None):
     """True for one small new dark spot, False for nothing, None when the whole scene changed."""
     if box:  # only the paper around the tip counts, so a person moving outside it does not matter
         before, after = before.crop(box), after.crop(box)
-    dark = [i for i, v in enumerate(cells(before, after)) if v >= DARKER]
-    light = [v for v in cells(after, before) if v >= DARKER]
-    if len(dark) + len(light) > 40:
+    if len(changed(before, after)) > 40:
         return None
-    cols = before.width // CELL
+    dark = [i for i, v in enumerate(cells(before, after, INK_CELL)) if v >= INK_DARKER]
+    cols = before.width // INK_CELL
     near = [i for i in dark if any(j != i and abs(i % cols - j % cols) <= 1 and abs(i // cols - j // cols) <= 1 for j in dark)]
     return len(near) >= 2
 
@@ -308,6 +308,9 @@ def test():
                 inked = again.copy()
                 ImageDraw.Draw(inked).polygon([(x - 11, y), (x + 11, y - 6), (x + 14, y + 4), (x - 8, y + 10)], fill=round(80 * gain))
                 assert ink(real, inked, BOX) is True, (gain, x, y)
+                line = again.copy()  # the tip only just scratches the paper: one thin line
+                ImageDraw.Draw(line).line([(x - 13, y + 3), (x + 13, y - 3)], fill=round(50 * gain), width=4)
+                assert ink(real, line, BOX) is True, ("tenka cara", gain, x, y)
     print("Test OK")
 
 
