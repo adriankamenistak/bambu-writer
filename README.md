@@ -52,6 +52,8 @@ Also at the top of `pismo.py`:
 | `SPACING`, `SPACE`, `LINE` | Gap between letters, words and lines |
 | `SLANT` | How far every letter leans right; the drawn letters are all straightened to it |
 | `TAIL` | Longest tail after an `a` |
+| `JOIN` | Letters closer than this are written without lifting the pen; 0 = never |
+| `MARGIN` | How far the start of a line wanders to the right |
 | `CROOKED` | How much a line may sink; it happens every few lines, and lines never climb |
 
 After changing them, run `python test_pismo.py`. It checks that messy pages stay where the pen holder can reach.
