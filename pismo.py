@@ -23,6 +23,8 @@ SLANT = 0.35                    # every letter leans right by this much per unit
 TAIL = 2.5                      # longest tail after an a, glyph units
 JOIN = 2.2                      # letters whose end and start are closer than this are written in one go; 0 = never
 MARGIN = 2.5                    # how far the start of a line wanders to the right, glyph units
+CARON = 2.6, 1.3                # smallest width and height of a small letter's caron, glyph units
+QUOTE = 1.9, 1.5                # smallest distance and height of the two strokes of a quote mark, glyph units
 CROOKED = 2.5                   # most a full line sinks by its right end, glyph units; 0 = straight
 SAFE_X, SAFE_Y = (55, 230), (55, 250)  # allowed nozzle area, keeps the holder off the walls
 
@@ -88,6 +90,42 @@ def upright(c, strokes):
     return [[{"x": p["x"] + move, "y": p["y"]} for p in s] for s in out]
 
 
+def straighten(stroke):
+    """Lines drawn on the tablet bend a little and end in tiny hooks, real pen lines do not. Cut the hooks and
+    flatten every piece between two corners that is nearly straight; real curves stay."""
+    pts = [complex(p["x"], p["y"]) for p in stroke]
+    pts = [p for i, p in enumerate(pts) if not i or abs(p - pts[i - 1]) > .02]
+
+    def turn(i):  # how sharply the line turns here, seen from .4 units away on both sides
+        a = next((p for p in pts[i::-1] if abs(p - pts[i]) > .4), pts[0])
+        b = next((p for p in pts[i:] if abs(p - pts[i]) > .4), pts[-1])
+        return abs(cmath.phase((b - pts[i]) / (pts[i] - a))) if a != pts[i] != b else 0
+
+    def length(a, b):
+        return sum(abs(q - p) for p, q in zip(pts[a:b], pts[a + 1:b + 1]))
+
+    turns = [turn(i) for i in range(len(pts))]
+    cuts = [0]
+    for i in range(1, len(pts) - 1):
+        if turns[i] > .9 and turns[i] == max(t for t, p in zip(turns, pts) if abs(p - pts[i]) < .4) and i > cuts[-1]:
+            cuts.append(i)
+    cuts.append(len(pts) - 1)
+    if length(0, len(pts) - 1) > 2:
+        while len(cuts) > 2 and length(*cuts[:2]) < .5:
+            del cuts[0]
+        while len(cuts) > 2 and length(*cuts[-2:]) < .5:
+            del cuts[-1]
+    out = [pts[cuts[0]]]
+    for a, b in zip(cuts, cuts[1:]):
+        line = pts[b] - pts[a]
+        piece = [(p - pts[a]) / line for p in pts[a + 1:b + 1]] if abs(line) > 1.5 else []
+        if piece and max(abs(p.imag) for p in piece) < (.12 if abs(line) > 5 else .07):
+            out += [pts[a] + complex(p.real, p.imag * .2) * line for p in piece]
+        else:
+            out += pts[a + 1:b + 1]
+    return [{"x": p.real, "y": p.imag} for p in out]
+
+
 def ring(stroke, bottom):
     """The ring of a ů, one turn of it and big enough that a thick pen leaves its middle open."""
     xs, ys = [p["x"] for p in stroke], [p["y"] for p in stroke]
@@ -99,8 +137,17 @@ def ring(stroke, bottom):
             break
         turned += cmath.phase(b / a) if a and b else 0
         one.append(b)
-    kx, ky = 1.05 / max(abs(p.real) for p in one), .9 / max(abs(p.imag) for p in one)
-    return [{"x": mid.real + p.real * kx, "y": bottom - .9 + p.imag * ky} for p in one]
+    # sized on a photo: the pen has 0.8 mm of play and a 0.75 mm line, a smaller ring fills up
+    kx, ky = 1.3 / max(abs(p.real) for p in one), 1.1 / max(abs(p.imag) for p in one)
+    return [{"x": mid.real + p.real * kx, "y": bottom - 1.1 + p.imag * ky} for p in one]
+
+
+def stretch(stroke, width, height, bottom):
+    """A small mark made at least this big; anything smaller disappears in the play of the pen."""
+    (x0, x1), (y0, y1) = ((min(p[k] for p in stroke), max(p[k] for p in stroke)) for k in "xy")
+    kx, ky = max(1, width / max(.1, x1 - x0)), max(1, height / max(.1, y1 - y0))
+    mid = (x0 + x1) / 2
+    return [{"x": mid + (p["x"] - mid) * kx, "y": bottom - (y1 - p["y"]) * ky} for p in stroke]
 
 
 def align(font):
@@ -125,8 +172,16 @@ def align(font):
                 line_top, line_bottom = top + move, bottom + move
             k = (line_bottom - line_top) / (bottom - top) if bottom > top else 1
             strokes = [[{"x": p["x"] * min(1.15, max(.85, k)), "y": line_bottom - (bottom - max(p["y"], top)) * k - max(0, top - p["y"]) * min(1, k)} for p in s] for s in g["strokes"]]
+            if c.isalnum() and base not in "uvy":  # a straight u reads as n, a straight v as r
+                strokes = [straighten(s) for s in strokes]
             if c in "ůŮ":
                 strokes = [ring(s, line_top - .6) if max(p["y"] for p in s) < line_top + .5 else s for s in strokes]
+            if c in "čěňřšž":  # capitals have big ones already, and no room above
+                strokes = [stretch(s, *CARON, min(line_top - 1, max(p["y"] for p in s))) if max(p["y"] for p in s) < line_top + .5 else s for s in strokes]
+            if c in "„“”\"" and len(strokes) == 2:
+                strokes = [stretch(s, 0, QUOTE[1], max(line_top + QUOTE[1], *(p["y"] for p in s))) for s in strokes]
+                left, right = (statistics.mean(p["x"] for p in s) for s in strokes)
+                strokes[1] = [{**p, "x": p["x"] + max(0, QUOTE[0] - right + left)} for p in strokes[1]]
             out[c].append({"w": max(p["x"] for s in strokes for p in s) + .8, "strokes": strokes})
     return out
 

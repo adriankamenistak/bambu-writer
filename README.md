@@ -53,6 +53,7 @@ Also at the top of `pismo.py`:
 | `TIRED` | How much looser the writing gets towards the end of a full page; 0 = never |
 | `SPACING`, `SPACE`, `LINE` | Gap between letters, words and lines; with `SCALE` 1, `LINE` 8 is 8 mm, as on lined paper |
 | `GAP` | Biggest extra space between two lines, added at random every 3 to 5 lines; 0 = never. With it the text leaves the lines of lined paper |
+| `CARON`, `QUOTE` | Smallest size of carons and quote marks. Smaller ones turn into dots, because the pen is a little loose in the holder |
 | `SCALE`, `NARROW` | Letter size in mm per unit (small letters are 3.2 units tall), and letter width compared to height |
 | `SLANT` | How far every letter leans right; the drawn letters are all straightened to it |
 | `TAIL` | Longest tail after an `a` |
