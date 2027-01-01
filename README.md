@@ -41,6 +41,7 @@ The numbers at the top of `pismo.py` match my holder and pen. Measure yours befo
 | `OX`, `OY` | Pen tip position relative to the nozzle, in mm |
 | `Z_DRAW` | Writing height; 13.3 unless `kalibrace.json` exists |
 | `SAFE_X`, `SAFE_Y` | Where the nozzle may go without the holder hitting the walls |
+| `TOP` | Height of the first line. On lined paper, change it until the text sits on the printed lines |
 
 ## Look of the writing
 
@@ -50,7 +51,8 @@ Also at the top of `pismo.py`:
 |---|---|
 | `MESSY` | How untidy the letters are: 0 is neat, 1.5 is very messy |
 | `TIRED` | How much looser the writing gets towards the end of a full page; 0 = never |
-| `SPACING`, `SPACE`, `LINE` | Gap between letters, words and lines |
+| `SPACING`, `SPACE`, `LINE` | Gap between letters, words and lines; with `SCALE` 1, `LINE` 8 is 8 mm, as on lined paper |
+| `SCALE`, `NARROW` | Letter size in mm per unit (small letters are 3.2 units tall), and letter width compared to height |
 | `SLANT` | How far every letter leans right; the drawn letters are all straightened to it |
 | `TAIL` | Longest tail after an `a` |
 | `JOIN` | Letters closer than this are written without lifting the pen; 0 = never |

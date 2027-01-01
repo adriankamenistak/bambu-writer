@@ -11,17 +11,18 @@ Z_DRAW = json.loads(CALIB.read_text())["z"] if CALIB.exists() else 13.3
 LIFT = 3
 OX, OY = -35, -27               # pen tip minus nozzle
 # A4 portrait, flush with the left and back edge of the plate, hanging 41 mm over the front.
-# Margins: left 20, right 20, top 36, bottom 71 mm (the pen cannot reach closer).
-LEFT, TOP, WIDTH = 20, 220, 170 # writing area on the bed, pen position in mm
+# Margins: left 20, right 20, top 37, bottom 71 mm (the pen cannot reach closer).
+LEFT, TOP, WIDTH = 20, 219.2, 170 # writing area on the bed, pen position in mm; this TOP puts the text on printed lines
 BOTTOM = 30
-SCALE, SPACING, SPACE, LINE = 0.8, 0.2, 3, 10.5  # LINE etc. in glyph units (cap height = 7)
-MESSY = 0.4                     # how untidy the letters are; 0 = neat, 1.5 = very messy
-TIRED = 1                       # how much looser the writing gets towards the end of a full page; 0 = never
-SLANT = 0.3                     # every letter leans right by this much per unit of height (0.3 = 17 degrees)
+SCALE, SPACING, SPACE, LINE = 1, 0.2, 3, 8  # mm per glyph unit; the gaps are in glyph units. 8 mm lines, as lined paper
+NARROW = 0.8                    # letter width compared to its height; measured from real notes
+MESSY = 0.2                     # how untidy the letters are; 0 = neat, 1.5 = very messy
+TIRED = 0.5                     # how much looser the writing gets towards the end of a full page; 0 = never
+SLANT = 0.35                    # every letter leans right by this much per unit of height (NARROW makes it a little steeper)
 TAIL = 2.5                      # longest tail after an a, glyph units
 JOIN = 2.2                      # letters whose end and start are closer than this are written in one go; 0 = never
 MARGIN = 2.5                    # how far the start of a line wanders to the right, glyph units
-CROOKED = 6                     # most a full line sinks by its right end, glyph units; 0 = straight
+CROOKED = 2.5                   # most a full line sinks by its right end, glyph units; 0 = straight
 SAFE_X, SAFE_Y = (55, 230), (55, 250)  # allowed nozzle area, keeps the holder off the walls
 
 
@@ -100,11 +101,11 @@ def align(font):
             if base in "gjpqy":
                 line_top, line_bottom = 3.8, 9
             elif base in "bdfhklt!?" or base.isupper() or base.isdigit():
-                line_top, line_bottom = .2, 7
+                line_top, line_bottom = .8, 7
             elif base.isalpha():
                 line_top, line_bottom = 3.8, 7
             else:  # punctuation keeps its size and only moves
-                move = 7 - bottom if c == "." else mid - (top + bottom) / 2
+                move = 7 - bottom if c == "." else .8 - top if c in "“\"'" else mid - (top + bottom) / 2
                 line_top, line_bottom = top + move, bottom + move
             k = (line_bottom - line_top) / (bottom - top) if bottom > top else 1
             strokes = [[{"x": p["x"] * min(1.15, max(.85, k)), "y": line_bottom - (bottom - max(p["y"], top)) * k - max(0, top - p["y"]) * min(1, k)} for p in s] for s in g["strokes"]]
@@ -233,7 +234,7 @@ def layout(text, font):
     missing = sorted({c for c in text if not c.isspace() and c not in font})
     if missing:
         sys.exit("V pismu chybi znaky: " + " ".join(missing))
-    strokes, row, y, limit, last = [], [], 0, WIDTH / SCALE, {}
+    strokes, row, y, limit, last = [], [], 0, WIDTH / (SCALE * NARROW), {}
     slopes, margin = crooked(), random.uniform(0, MARGIN)
     for line in text.splitlines():
         x = margin
@@ -257,7 +258,7 @@ def layout(text, font):
             for c, g, a in zip(word, glyphs, adv):
                 # the hand wanders off the line and comes back, instead of jumping at every letter
                 drift = .8 * drift + random.uniform(-.25, .25) * m
-                new = [[(LEFT + (x + p["x"]) * SCALE, TOP - (y + drift + p["y"]) * SCALE) for p in s] for s in g["strokes"]]
+                new = [[(LEFT + (x + p["x"]) * SCALE * NARROW, TOP - (y + drift + p["y"]) * SCALE) for p in s] for s in g["strokes"]]
                 n = len(new) - g["marks"]
                 if n and letters and joins(before, c, letters[-1][-1], new[0][0], TOP - (y + drift + 7) * SCALE):
                     letters[-1] += new.pop(0)
