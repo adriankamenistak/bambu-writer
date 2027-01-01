@@ -15,6 +15,7 @@ OX, OY = -35, -27               # pen tip minus nozzle
 LEFT, TOP, WIDTH = 20, 219.2, 170 # writing area on the bed, pen position in mm; this TOP puts the text on printed lines
 BOTTOM = 30
 SCALE, SPACING, SPACE, LINE = 1, 0.2, 3, 8  # mm per glyph unit; the gaps are in glyph units. 8 mm lines, as lined paper
+GAP = 1.5                       # biggest extra space between two lines, added every 3 to 5 lines; 0 = never
 NARROW = 0.8                    # letter width compared to its height; measured from real notes
 MESSY = 0.2                     # how untidy the letters are; 0 = neat, 1.5 = very messy
 TIRED = 0.5                     # how much looser the writing gets towards the end of a full page; 0 = never
@@ -87,6 +88,21 @@ def upright(c, strokes):
     return [[{"x": p["x"] + move, "y": p["y"]} for p in s] for s in out]
 
 
+def ring(stroke, bottom):
+    """The ring of a ů, one turn of it and big enough that a thick pen leaves its middle open."""
+    xs, ys = [p["x"] for p in stroke], [p["y"] for p in stroke]
+    mid = complex((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2)
+    pts = [complex(p["x"], p["y"]) - mid for p in stroke]
+    turned, one = 0, pts[:1]
+    for a, b in zip(pts, pts[1:]):
+        if abs(turned) >= 6.28:
+            break
+        turned += cmath.phase(b / a) if a and b else 0
+        one.append(b)
+    kx, ky = 1.05 / max(abs(p.real) for p in one), .9 / max(abs(p.imag) for p in one)
+    return [{"x": mid.real + p.real * kx, "y": bottom - .9 + p.imag * ky} for p in one]
+
+
 def align(font):
     """Give every drawn version the same slant, size and lines."""
     out = {}
@@ -109,6 +125,8 @@ def align(font):
                 line_top, line_bottom = top + move, bottom + move
             k = (line_bottom - line_top) / (bottom - top) if bottom > top else 1
             strokes = [[{"x": p["x"] * min(1.15, max(.85, k)), "y": line_bottom - (bottom - max(p["y"], top)) * k - max(0, top - p["y"]) * min(1, k)} for p in s] for s in g["strokes"]]
+            if c in "ůŮ":
+                strokes = [ring(s, line_top - .6) if max(p["y"] for p in s) < line_top + .5 else s for s in strokes]
             out[c].append({"w": max(p["x"] for s in strokes for p in s) + .8, "strokes": strokes})
     return out
 
@@ -132,6 +150,11 @@ def kern(a, b):
     right, left = edges(a, max), edges(b, min)
     gaps = [a["w"] - .8 - right[k] + left[k] for k in right.keys() & left.keys()]
     return min(3, min(gaps)) if gaps else 0  # negative = messy letters would touch, keep them apart
+
+
+def tuck(a):
+    """How much closer a full stop or comma can move to letter a: it follows the foot, not the slanted top or accent."""
+    return a["w"] - .8 - max(x for k, x in edges(a, max).items() if k >= 7.6) + .3
 
 
 def smooth(stroke):
@@ -164,9 +187,9 @@ def smooth(stroke):
 
 def joins(a, b, end, start, foot):
     """True when the pen would rather slide on from letter a to b than lift.
-    Not around r (ri would read as n), before s, or before i j n m (ci would read as u, en as em),
+    Not around r (ri would read as n), before s, or before i j n m (ci would read as u, en as em), z,
     and not flat along the foot line."""
-    return (a.islower() and b.islower() and a not in "rř" and b not in "rřsšiíjnňm" and start[0] > end[0] - .2
+    return (a.islower() and b.islower() and a not in "rř" and b not in "rřsšiíjnňmzž" and start[0] > end[0] - .2
             and max(end[1], start[1]) > foot + .8
             and math.dist(end, start) < JOIN * SCALE and random.random() < .8)
 
@@ -191,6 +214,14 @@ def crooked():
         tilt += min(2, max(-2, to_tilt * CROOKED - tilt))
         sag += min(2, max(-2, to_sag * CROOKED - sag))
         yield tilt, sag
+
+
+def line_steps(gap):
+    """Yield the distance to the next line: mostly LINE, every 3 to 5 lines a bit more."""
+    while True:
+        for _ in range(random.randint(2, 4)):
+            yield LINE
+        yield LINE + random.uniform(.5, 1) * gap
 
 
 def bend(line, tilt, sag):
@@ -230,12 +261,13 @@ def messy(c, g, t=0):
     return {"w": max(p["x"] for s in strokes + marks for p in s) + .8, "strokes": strokes + marks, "marks": len(marks)}
 
 
-def layout(text, font):
+def layout(text, font, gap=None):
+    gap = GAP if gap is None else gap
     missing = sorted({c for c in text if not c.isspace() and c not in font})
     if missing:
         sys.exit("V pismu chybi znaky: " + " ".join(missing))
     strokes, row, y, limit, last = [], [], 0, WIDTH / (SCALE * NARROW), {}
-    slopes, margin = crooked(), random.uniform(0, MARGIN)
+    steps, slopes, margin = line_steps(gap), crooked(), random.uniform(0, MARGIN)
     for line in text.splitlines():
         x = margin
         for word in line.split():
@@ -244,7 +276,7 @@ def layout(text, font):
             for c in word:  # never the same drawing of a letter twice in a row
                 last[c] = random.choice([g for g in font[c] if g is not last.get(c)] or font[c])
                 glyphs.append(messy(c, last[c], t))
-            adv = [g["w"] + SPACING + random.uniform(-.3, .3) * m - (kern(g, n) if (b + c).isalpha() else 0)
+            adv = [g["w"] + SPACING + random.uniform(-.3, .3) * m - (kern(g, n) if (b + c).isalpha() else tuck(g) if b.isalpha() and c in ".," else 0)
                    for g, n, b, c in zip(glyphs, glyphs[1:], word, word[1:])] + [glyphs[-1]["w"] + SPACING]
             w = sum(adv)
             if w > limit:
@@ -252,7 +284,7 @@ def layout(text, font):
             if row and x + w > limit:
                 strokes += bend(row, *next(slopes))
                 margin = min(MARGIN, max(0, margin + random.uniform(-.4, .4) * MARGIN))
-                x, y, row = margin, y + LINE, []
+                x, y, row = margin, y + next(steps), []
             drift = random.uniform(-.25, .25) * m
             letters, marks, before = [], [], ""
             for c, g, a in zip(word, glyphs, adv):
@@ -270,7 +302,7 @@ def layout(text, font):
             x += SPACE + random.uniform(-.5, .5) * m
         strokes += bend(row, *next(slopes))
         margin = min(MARGIN, max(0, margin + random.uniform(-.4, .4) * MARGIN))
-        y, row = y + LINE, []
+        y, row = y + next(steps), []
     if not strokes:
         sys.exit("Text je prazdny.")
     strokes = [smooth(s) for s in strokes]
@@ -279,6 +311,8 @@ def layout(text, font):
     dy = min(0, SAFE_Y[1] + OY - max(p[1] for s in strokes for p in s))
     strokes = [[(x + dx, y + dy) for x, y in s] for s in strokes]
     if min(p[1] for s in strokes for p in s) < BOTTOM:
+        if gap:
+            return layout(text, font, 0)  # a full page has no room for bigger gaps
         sys.exit("Text se nevejde na stranku, zkrat ho.")
     return strokes
 

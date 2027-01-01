@@ -29,7 +29,7 @@ def upload(path, ip, code, port=990):
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE  # the printer has a self-signed certificate
     ctx.maximum_version = ssl.TLSVersion.TLSv1_2                # session reuse needs 1.2
-    ftp = FTPS(context=ctx, timeout=15)
+    ftp = FTPS(context=ctx, timeout=60)  # the printer often has weak Wi-Fi
     ftp.connect(ip, port)
     ftp.login("bblp", code, secure=False)                       # already encrypted
     ftp.prot_p()

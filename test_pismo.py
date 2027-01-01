@@ -1,4 +1,5 @@
 """python test_pismo.py: messy pages must stay inside the area the pen holder can reach."""
+import math
 import random
 import pismo
 
@@ -27,4 +28,15 @@ short, lean = pismo.stem_a(a)
 assert lean == 0 and short[0][-1]["x"] == 4, "the leg of an a is upright and its long tail goes"
 assert pismo.upright("a", [a[0][:4] + [{"x": 9, "y": 5}]]) is None, "an a without a leg is left out"
 assert pismo.tired(0) == 0 and pismo.tired(1e9) == pismo.TIRED > pismo.tired(100) > 0, "the hand gets tired down the page"
+steps = [d for d, _ in zip(pismo.line_steps(2), range(1000))]
+big = [i for i, d in enumerate(steps) if d > pismo.LINE]
+assert min(steps) == pismo.LINE and max(steps) <= pismo.LINE + 2 and {b - a for a, b in zip(big, big[1:])} == {3, 4, 5}, "a bigger gap every 3 to 5 lines"
+el = pismo.align({"l": [{"strokes": [[{"x": 0, "y": 0}, {"x": 0, "y": 7}]]}]})
+assert len(pismo.layout("\n".join("l" * 22), el)) == 22, "a full page still fits, without the bigger gaps"
+loop = [{"x": 2 + .5 * math.cos(k / 2), "y": 3 + .4 * math.sin(k / 2)} for k in range(40)]  # drawn three times round
+o = pismo.ring(loop, 3.2)
+assert len(o) < 16 and max(p["x"] for p in o) - min(p["x"] for p in o) > 1.9 and max(p["y"] for p in o) < 3.3, "one big open ring"
+tall = {"w": 3.8, "strokes": [[{"x": 3, "y": .8}, {"x": 0, "y": 7}]]}
+assert 1 < pismo.tuck(tall) < 3.3, "a full stop follows the foot of a slanted letter"
+assert not pismo.joins("e", "z", (0, 0), (0, 0), -9), "e and z stay apart"
 print("OK")
